@@ -67,3 +67,22 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Visual Studio
+.vs/
+*.vcxproj.user
+*.VC.db
+*.VC.opendb
+
+# MSBuild output
+x64/
+Win32/
+*.iobj
+*.ipdb
+*.tlog
+*.exp
+*.recipe
+*.lastbuildstate
+
+# tooling state
+.omc/
