@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="fckOLED/fckOLED.vcxproj" Id="a841154d-e424-4dcb-864d-07c619c197f9" />
+</Solution>
