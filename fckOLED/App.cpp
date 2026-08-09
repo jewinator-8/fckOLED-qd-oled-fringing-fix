@@ -197,8 +197,8 @@ void App::LogGeometry() {
 // -----------------------------------------------------------------------------
 
 void App::ApplyShift(float value) {
-    if (value < -1.0f) value = -1.0f;
-    if (value > 1.0f) value = 1.0f;
+    if (value < -GreenShiftRenderer::kMaxShift) value = -GreenShiftRenderer::kMaxShift;
+    if (value > GreenShiftRenderer::kMaxShift) value = GreenShiftRenderer::kMaxShift;
     m_shift = value;
     m_renderer.SetShift(value);   // constant buffer only
     m_settings.SyncShift(value);

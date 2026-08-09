@@ -21,6 +21,7 @@
     "    float4 W4567;\n"                                                      \
     "    int4   O0123;\n"                                                      \
     "    int4   O4567;\n"                                                      \
+    "    int4   Bracket;\n"  /* .x/.y: the two rows bracketing the source position */ \
     "};\n"                                                                     \
     "Texture2D<float4> Source : register(t0);\n"                               \
     "// Exact sRGB piecewise transfer, not a 2.2 power approximation.\n"       \
@@ -53,25 +54,28 @@ float4 main(float4 pos : SV_Position) : SV_Target
 )";
 
 // Linear (2 taps). GreenShiftY > 0 moves the displayed green image DOWN, so the
-// destination row samples green from itself and the row above.
+// destination row samples green from above itself. Written against floor(srcY)
+// so it stays correct for shifts beyond one pixel; for 0 < shift < 1 it reduces
+// to exactly the old form, shift*G(y-1) + (1-shift)*G(y).
 // R and B are passed through bit-exact from the center texel.
 // Two-tap interpolation cannot overshoot, so the anti-ringing clamp is a no-op.
 inline constexpr char kPixelShaderLinearHlsl[] = FCK_HLSL_COMMON R"(
 float4 main(float4 pos : SV_Position) : SV_Target
 {
     int2 p = int2(pos.xy);
+    int  maxY = (int)Height - 1;
     bool lin = (Flags & FLAG_LINEAR_LIGHT) != 0;
 
-    float4 center = Source.Load(int3(p, 0));
+    float4 center = Source.Load(int3(p, 0));   // R and B, untouched
 
-    int neighborY = (GreenShiftY >= 0)
-        ? max(p.y - 1, 0)
-        : min(p.y + 1, (int)Height - 1);
+    float srcY = (float)p.y - GreenShiftY;
+    float base = floor(srcY);
+    float t    = srcY - base;
 
-    float a = Decode(center.g, lin);
-    float b = Decode(Source.Load(int3(p.x, neighborY, 0)).g, lin);
+    float a = Decode(Source.Load(int3(p.x, clamp((int)base,     0, maxY), 0)).g, lin);
+    float b = Decode(Source.Load(int3(p.x, clamp((int)base + 1, 0, maxY), 0)).g, lin);
 
-    center.g = Encode(lerp(a, b, abs(GreenShiftY)), lin);
+    center.g = Encode(lerp(a, b, t), lin);
     return center;
 }
 )";
@@ -147,8 +151,14 @@ float4 main(float4 pos : SV_Position) : SV_Target
 
     // Off by default: the negative lobes are what make Lanczos sharp, and
     // clipping them at the source range is a deliberate, separate experiment.
+    // The bracketing rows are loaded explicitly so this stays correct for shifts
+    // beyond one pixel, where neither bracket is the center row.
     if ((Flags & FLAG_ANTI_RINGING) != 0)
-        g = clamp(g, min(t0, t1), max(t0, t1));
+    {
+        float ba = Decode(Source.Load(int3(p.x, clamp(p.y + Bracket.x, 0, maxY), 0)).g, lin);
+        float bb = Decode(Source.Load(int3(p.x, clamp(p.y + Bracket.y, 0, maxY), 0)).g, lin);
+        g = clamp(g, min(ba, bb), max(ba, bb));
+    }
 
     center.g = Encode(g, lin);
     return center;

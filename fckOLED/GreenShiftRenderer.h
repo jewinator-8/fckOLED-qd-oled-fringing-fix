@@ -32,9 +32,13 @@ public:
     void SetAntiRinging(bool on);
     bool AntiRinging() const { return m_antiRinging; }
 
+    // Largest shift the tap layout supports: beyond this the Lanczos window no
+    // longer contains offset 0, which the shader reuses as the center texel.
+    static constexpr float kMaxShift = 2.0f;
+
     // True while the exact one-Load reference path is in use (shift == 0).
     bool ZeroShiftPath() const;
-    // True for exact +/-1 px: a whole-pixel move needs no interpolation.
+    // True for any exact whole-pixel shift: a whole-row move needs no interpolation.
     bool IntegerShiftPath() const;
     // Name of the shader actually running right now (for logs and the status line).
     const wchar_t* ActivePathName() const;
@@ -73,6 +77,7 @@ private:
         UINT   flags;
         float  weights[8];
         INT32  offsets[8];
+        INT32  bracket[4];  // [0],[1]: rows bracketing the source position
     };
     static_assert(sizeof(Params) % 16 == 0, "constant buffer must be 16-byte aligned");
 

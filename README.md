@@ -56,7 +56,7 @@ Ordinary Win32 controls, no GPU work of its own:
 
 - **Enabled** checkbox — same state as Ctrl+Alt+F9. Unchecking hides the overlay and stops
   all correction rendering (0 draws, 0 presents).
-- **Green Y slider** — -1.000 .. +1.000 px in 0.001 px steps.
+- **Green Y slider** — -2.000 .. +2.000 px in 0.001 px steps.
 - **Exact value** edit box — type a number, press Enter (or leave the field) to apply.
 - **Interpolation** — `Linear - 2 tap`, `Catmull-Rom - 4 tap` or `Lanczos-4 - 8 tap`
   (also on Ctrl+Alt+1/2/3; the combo follows the hotkeys). Not persisted to disk.
@@ -95,7 +95,7 @@ The settings window is excluded from capture, so it is never fed back into the c
 | Ctrl+Alt+5 | test: shift 0.5 (green = 50/50 of this row and the row above) |
 | Ctrl+Alt+Shift+1 | test: shift 1.0 (green moves exactly one pixel down) |
 
-Range is clamped to [-1.0, +1.0]. Hotkeys and the settings controls drive one canonical
+Range is clamped to [-2.0, +2.0]. Hotkeys and the settings controls drive one canonical
 state, so changing either updates the other. If another program already owns one of these
 hotkeys, a warning is logged at startup instead of failing silently.
 
@@ -234,8 +234,24 @@ asymmetry — a true geometric shift would be polarity-symmetric — is why one 
 look better while the other looks fatter and pinker.
 
 **Linear-light filtering** (Ctrl+Alt+G) decodes each tap with the exact sRGB piecewise
-transfer, filters, and re-encodes. Whole-pixel shifts (0 and ±1) skip it: they copy a row
-verbatim and a decode/encode round trip could only lose exactness.
+transfer, filters, and re-encodes. Whole-pixel shifts skip it: they copy a row verbatim
+and a decode/encode round trip could only lose exactness.
+
+Filtering domain also changes what the slider *means*. Measured as the centroid of
+emitted green light for a one-pixel impulse:
+
+| slider | gamma-space moves the light by | linear-light + clamp moves it by |
+|---|---|---|
+| 0.500 | 0.500 px | 0.500 px |
+| 0.597 | **0.714 px** | 0.602 px |
+| 0.700 | 0.876 px | 0.709 px |
+| 0.800 | 0.958 px | 0.810 px |
+| 0.900 | 0.991 px | 0.907 px |
+
+In gamma space the scale is badly compressed near the top — everything from about 0.72 to
+0.96 px of real displacement is crammed into ~0.15 of slider travel, so that region cannot
+be dialled in. In linear light the slider is close to 1:1 and means what it says. Settings
+carried over from the old behaviour will therefore need a *larger* number, not the same one.
 
 The negative Lanczos lobes can also clip at black and white, which is a second and
 independent source of polarity asymmetry; the **anti-ringing clamp** (Ctrl+Alt+R) bounds

@@ -101,7 +101,9 @@ void SettingsWindow::CreateControls(HWND hwnd, int dpi) {
 
     make(L"STATIC", L"Green Y:", SS_LEFT, 14, 42, 100, 18, -1);
     m_slider = make(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 12, 62, 316, 30, kIdSlider);
-    SendMessageW(m_slider, TBM_SETRANGE, TRUE, MAKELPARAM(-1000, 1000));  // 0.001 px per step
+    // 0.001 px per step, over the full range the tap layout supports.
+    const int range = static_cast<int>(GreenShiftRenderer::kMaxShift * 1000.0f);
+    SendMessageW(m_slider, TBM_SETRANGE, TRUE, MAKELPARAM(-range, range));
     SendMessageW(m_slider, TBM_SETPAGESIZE, 0, 10);
 
     m_valueText = make(L"STATIC", L"+0.597 px", SS_CENTER, 14, 96, 312, 20, -1);

@@ -130,7 +130,7 @@ void GreenShiftRenderer::BindStaticState() {
 bool GreenShiftRenderer::ZeroShiftPath() const { return NearlyEqual(m_shift, 0.0f); }
 
 bool GreenShiftRenderer::IntegerShiftPath() const {
-    return NearlyEqual(std::fabs(m_shift), 1.0f);
+    return !ZeroShiftPath() && NearlyEqual(m_shift, std::round(m_shift));
 }
 
 ID3D11PixelShader* GreenShiftRenderer::ActivePixelShader() const {
@@ -150,7 +150,7 @@ ID3D11PixelShader* GreenShiftRenderer::ActivePixelShader() const {
 
 const wchar_t* GreenShiftRenderer::ActivePathName() const {
     if (ZeroShiftPath()) return L"zero (1 load)";
-    if (IntegerShiftPath()) return L"integer +-1 px (2 loads)";
+    if (IntegerShiftPath()) return L"whole-pixel row copy";
     switch (m_mode) {
     case InterpMode::CatmullRom: return L"Catmull-Rom (4 taps)";
     case InterpMode::Lanczos4:   return L"Lanczos-4 (8 taps)";
@@ -159,8 +159,8 @@ const wchar_t* GreenShiftRenderer::ActivePathName() const {
 }
 
 void GreenShiftRenderer::SetShift(float shiftY) {
-    if (shiftY < -1.0f) shiftY = -1.0f;
-    if (shiftY > 1.0f) shiftY = 1.0f;
+    if (shiftY < -kMaxShift) shiftY = -kMaxShift;
+    if (shiftY > kMaxShift) shiftY = kMaxShift;
     if (shiftY == m_shift) return;
     m_shift = shiftY;
     m_constantsDirty = true;  // constant buffer only - no GPU objects are rebuilt
@@ -211,7 +211,8 @@ void GreenShiftRenderer::ComputeLanczosCoefficients(Params& params) const {
     }
 
     // The shader reuses tap 0 as the center texel for R and B, so move the tap
-    // whose offset is 0 into slot 0. For |shift| <= 1 that tap always exists.
+    // whose offset is 0 into slot 0. The 8-tap window spans [floor(src)-3,
+    // floor(src)+4], which still contains 0 for every |shift| <= kMaxShift.
     int center = -1;
     for (int i = 0; i < 8; ++i)
         if (off[i] == 0) { center = i; break; }
@@ -220,19 +221,15 @@ void GreenShiftRenderer::ComputeLanczosCoefficients(Params& params) const {
         std::swap(w[0], w[center]);
     } else if (center < 0) {
         off[0] = 0;
-        w[0] = 0.0;  // unreachable while the shift is clamped to [-1, 1]
+        w[0] = 0.0;  // unreachable while the shift is clamped to +/-kMaxShift
     }
 
-    // Slot 1 carries the other row bracketing the sample position, so the shader
-    // can build the anti-ringing range from slots 0 and 1 without searching.
-    const int bracket = (m_shift >= 0.0f) ? -1 : 1;
-    int bracketIndex = -1;
-    for (int i = 1; i < 8; ++i)
-        if (off[i] == bracket) { bracketIndex = i; break; }
-    if (bracketIndex > 1) {
-        std::swap(off[1], off[bracketIndex]);
-        std::swap(w[1], w[bracketIndex]);
-    }
+    // The anti-ringing range is the pair of rows bracketing the source position.
+    // Passed explicitly rather than as tap slots, because past one pixel of shift
+    // neither of them is the center row.
+    const int bracketLow = static_cast<int>(std::floor(src));
+    params.bracket[0] = bracketLow;
+    params.bracket[1] = bracketLow + 1;
 
     double normSum = 0.0;
     for (int i = 0; i < 8; ++i) {
