@@ -116,7 +116,7 @@ private:
     UINT  m_width = 0;
     UINT  m_height = 0;
     float m_shift = 0.597f;
-    InterpMode m_mode = InterpMode::Linear;
+    InterpMode m_mode = InterpMode::Lanczos4;
     bool  m_linearLight = false;
     bool  m_antiRinging = false;
     bool  m_constantsDirty = true;

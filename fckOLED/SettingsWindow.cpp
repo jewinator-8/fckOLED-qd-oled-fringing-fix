@@ -116,7 +116,7 @@ void SettingsWindow::CreateControls(HWND hwnd, int dpi) {
     SendMessageW(m_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Linear - 2 tap"));
     SendMessageW(m_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Catmull-Rom - 4 tap"));
     SendMessageW(m_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Lanczos-4 - 8 tap"));
-    SendMessageW(m_combo, CB_SETCURSEL, 0, 0);
+    SendMessageW(m_combo, CB_SETCURSEL, static_cast<WPARAM>(InterpMode::Lanczos4), 0);
 
     m_chkLinearLight = make(L"BUTTON", L"Linear-light filtering (gamma correct)",
                             BS_AUTOCHECKBOX | WS_TABSTOP, 14, 186, 312, 20, kIdLinearLight);
