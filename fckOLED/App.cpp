@@ -24,7 +24,10 @@ enum HotkeyId {
     kHotkeyModeLinear,
     kHotkeyModeCatmull,
     kHotkeyModeLanczos,
-    kHotkeyLast = kHotkeyModeLanczos,
+    kHotkeyLinearLight,
+    kHotkeyAntiRinging,
+    kHotkeyTestPattern,
+    kHotkeyLast = kHotkeyTestPattern,
 };
 
 }  // namespace
@@ -72,6 +75,9 @@ LRESULT App::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         case kHotkeyModeLinear:  SetInterpMode(InterpMode::Linear); break;
         case kHotkeyModeCatmull: SetInterpMode(InterpMode::CatmullRom); break;
         case kHotkeyModeLanczos: SetInterpMode(InterpMode::Lanczos4); break;
+        case kHotkeyLinearLight: SetLinearLight(!m_linearLight); break;
+        case kHotkeyAntiRinging: SetAntiRinging(!m_antiRinging); break;
+        case kHotkeyTestPattern: ToggleTestPattern(); break;
         default: break;
         }
         return 0;
@@ -210,6 +216,27 @@ void App::SetInterpMode(InterpMode mode) {
     m_settings.SyncMode(mode);
     m_forceRedraw = true;
     LogLine(L"[fckOLED] interpolation = %s\n", m_renderer.ActivePathName());
+}
+
+void App::SetLinearLight(bool on) {
+    m_linearLight = on;
+    m_renderer.SetLinearLight(on);  // one constant buffer flag
+    m_settings.SyncLinearLight(on);
+    m_forceRedraw = true;
+    LogLine(L"[fckOLED] linear-light filtering = %s\n", on ? L"ON" : L"OFF");
+}
+
+void App::SetAntiRinging(bool on) {
+    m_antiRinging = on;
+    m_renderer.SetAntiRinging(on);
+    m_settings.SyncAntiRinging(on);
+    m_forceRedraw = true;
+    LogLine(L"[fckOLED] anti-ringing clamp = %s\n", on ? L"ON" : L"OFF");
+}
+
+void App::ToggleTestPattern() {
+    m_testPattern.Toggle();
+    LogLine(L"[fckOLED] test pattern = %s\n", m_testPattern.Visible() ? L"shown" : L"hidden");
 }
 
 void App::SetEnabled(bool enabled) {
@@ -376,12 +403,15 @@ void App::ReportStats() {
 void App::UpdateStatusText() {
     if (!m_settings.Visible()) return;  // no work when nobody is looking
 
-    wchar_t buf[256];
+    wchar_t buf[320];
     swprintf_s(buf,
-               L"%s | %u x %u | BGRA8 SDR | %s\n%u acq / %u rendered / %u presented fps%s",
+               L"%s | %u x %u | BGRA8 SDR | %s\n%s light | anti-ringing %s\n"
+               L"%u acq / %u rendered / %u presented fps%s",
                m_enabled ? L"Correction active" : L"Disabled",
                m_dx.Width(), m_dx.Height(),
                m_renderer.ActivePathName(),
+               m_linearLight ? L"Linear" : L"Gamma-encoded",
+               m_antiRinging ? L"on" : L"off",
                m_lastAcquiredFps, m_lastRenderedFps, m_lastPresentedFps,
                m_renderer.UsingCopyFallback() ? L"\nCopy fallback active" : L"");
     m_settings.SetStatus(buf);
@@ -435,9 +465,17 @@ int App::Run(HINSTANCE instance) {
         FatalBox(L"Could not create the settings window.", hr);
         return 1;
     }
+    hr = m_testPattern.Create(instance);
+    if (FAILED(hr)) {
+        FatalBox(L"Could not create the test pattern window.", hr);
+        return 1;
+    }
+
     m_settings.SyncEnabled(m_enabled);
     m_settings.SyncShift(m_shift);
     m_settings.SyncMode(m_mode);
+    m_settings.SyncLinearLight(m_linearLight);
+    m_settings.SyncAntiRinging(m_antiRinging);
     // The settings window starts HIDDEN on purpose. It is topmost and sits above
     // the correction overlay, which forces DWM to composite the whole 5120x1440
     // desktop instead of scanning the overlay out directly. Measured on this
@@ -461,6 +499,9 @@ int App::Run(HINSTANCE instance) {
         { kHotkeyModeLinear,  kCtrlAlt,             '1',     L"Ctrl+Alt+1 (Linear)" },
         { kHotkeyModeCatmull, kCtrlAlt,             '2',     L"Ctrl+Alt+2 (Catmull-Rom)" },
         { kHotkeyModeLanczos, kCtrlAlt,             '3',     L"Ctrl+Alt+3 (Lanczos-4)" },
+        { kHotkeyLinearLight, kCtrlAlt,             'G',     L"Ctrl+Alt+G (linear light)" },
+        { kHotkeyAntiRinging, kCtrlAlt,             'R',     L"Ctrl+Alt+R (anti-ringing)" },
+        { kHotkeyTestPattern, kCtrlAlt,             'T',     L"Ctrl+Alt+T (test pattern)" },
     };
     for (const auto& hk : hotkeys) {
         if (!RegisterHotKey(m_hwnd, hk.id, hk.mods, hk.vk))
@@ -509,6 +550,7 @@ int App::Run(HINSTANCE instance) {
     }
 
     for (int id = kHotkeyUp; id <= kHotkeyLast; ++id) UnregisterHotKey(m_hwnd, id);
+    m_testPattern.Destroy();
     m_settings.Destroy();
     DestroyGraphics();
     m_dx.Destroy();

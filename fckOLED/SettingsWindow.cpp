@@ -19,10 +19,13 @@ enum ControlId {
     kIdReset,
     kIdHide,
     kIdQuit,
+    kIdLinearLight,
+    kIdAntiRinging,
+    kIdTestPattern,
 };
 
 constexpr int kClientW = 340;
-constexpr int kClientH = 300;
+constexpr int kClientH = 400;
 
 int Scale(int v, int dpi) { return MulDiv(v, dpi, 96); }
 
@@ -113,13 +116,19 @@ void SettingsWindow::CreateControls(HWND hwnd, int dpi) {
     SendMessageW(m_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Lanczos-4 - 8 tap"));
     SendMessageW(m_combo, CB_SETCURSEL, 0, 0);
 
-    make(L"BUTTON", L"Zero", BS_PUSHBUTTON | WS_TABSTOP, 14, 184, 80, 26, kIdZero);
-    make(L"BUTTON", L"Reset 0.597", BS_PUSHBUTTON | WS_TABSTOP, 102, 184, 110, 26, kIdReset);
+    m_chkLinearLight = make(L"BUTTON", L"Linear-light filtering (gamma correct)",
+                            BS_AUTOCHECKBOX | WS_TABSTOP, 14, 186, 312, 20, kIdLinearLight);
+    m_chkAntiRinging = make(L"BUTTON", L"Anti-ringing clamp",
+                            BS_AUTOCHECKBOX | WS_TABSTOP, 14, 210, 312, 20, kIdAntiRinging);
 
-    m_status = make(L"STATIC", L"Status: starting...", SS_LEFT, 14, 220, 312, 44, -1);
+    make(L"BUTTON", L"Zero", BS_PUSHBUTTON | WS_TABSTOP, 14, 240, 80, 26, kIdZero);
+    make(L"BUTTON", L"Reset 0.597", BS_PUSHBUTTON | WS_TABSTOP, 102, 240, 110, 26, kIdReset);
+    make(L"BUTTON", L"Test pattern", BS_PUSHBUTTON | WS_TABSTOP, 220, 240, 106, 26, kIdTestPattern);
 
-    make(L"BUTTON", L"Hide", BS_PUSHBUTTON | WS_TABSTOP, 160, 268, 80, 26, kIdHide);
-    make(L"BUTTON", L"Quit", BS_PUSHBUTTON | WS_TABSTOP, 246, 268, 80, 26, kIdQuit);
+    m_status = make(L"STATIC", L"Status: starting...", SS_LEFT, 14, 276, 312, 60, -1);
+
+    make(L"BUTTON", L"Hide", BS_PUSHBUTTON | WS_TABSTOP, 160, 350, 80, 26, kIdHide);
+    make(L"BUTTON", L"Quit", BS_PUSHBUTTON | WS_TABSTOP, 246, 350, 80, 26, kIdQuit);
 }
 
 void SettingsWindow::Destroy() {
@@ -173,6 +182,20 @@ void SettingsWindow::SyncMode(InterpMode mode) {
     if (!m_hwnd) return;
     m_syncing = true;
     SendMessageW(m_combo, CB_SETCURSEL, static_cast<WPARAM>(mode), 0);
+    m_syncing = false;
+}
+
+void SettingsWindow::SyncLinearLight(bool on) {
+    if (!m_hwnd) return;
+    m_syncing = true;
+    SendMessageW(m_chkLinearLight, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    m_syncing = false;
+}
+
+void SettingsWindow::SyncAntiRinging(bool on) {
+    if (!m_hwnd) return;
+    m_syncing = true;
+    SendMessageW(m_chkAntiRinging, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
     m_syncing = false;
 }
 
@@ -232,6 +255,15 @@ LRESULT SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case IDOK:  // Enter, routed here by IsDialogMessage
             CommitEditValue();
             return 0;
+        case kIdLinearLight:
+            if (code == BN_CLICKED)
+                m_app->SetLinearLight(SendMessageW(m_chkLinearLight, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            return 0;
+        case kIdAntiRinging:
+            if (code == BN_CLICKED)
+                m_app->SetAntiRinging(SendMessageW(m_chkAntiRinging, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            return 0;
+        case kIdTestPattern: m_app->ToggleTestPattern(); return 0;
         case kIdZero:   m_app->ApplyShift(0.0f); return 0;
         case kIdReset:  m_app->ApplyShift(0.597f); return 0;
         case kIdHide:   Show(false); return 0;

@@ -60,6 +60,15 @@ Ordinary Win32 controls, no GPU work of its own:
 - **Exact value** edit box — type a number, press Enter (or leave the field) to apply.
 - **Interpolation** — `Linear - 2 tap`, `Catmull-Rom - 4 tap` or `Lanczos-4 - 8 tap`
   (also on Ctrl+Alt+1/2/3; the combo follows the hotkeys). Not persisted to disk.
+- **Linear-light filtering** — decode sRGB per tap, filter, re-encode.
+- **Anti-ringing clamp** — clamp the filtered green to the two rows bracketing the
+  sample position.
+- **Test pattern** — opens a window of 1px rules, alternating rows and text in both
+  polarities, for judging the correction by eye or with a macro lens.
+
+The settings window starts **hidden** (Ctrl+Alt+F10 opens it). It is topmost and sits
+above the correction overlay, which forces DWM out of Independent Flip into full
+composition: measured here, hidden = ~13 % total GPU, visible = ~47 %.
 - **Zero** / **Reset 0.597** buttons.
 - Status line, refreshed at most once per second.
 
@@ -79,6 +88,9 @@ The settings window is excluded from capture, so it is never fed back into the c
 | Ctrl+Alt+1 | filter: Linear |
 | Ctrl+Alt+2 | filter: Catmull-Rom |
 | Ctrl+Alt+3 | filter: Lanczos-4 |
+| Ctrl+Alt+G | toggle linear-light filtering |
+| Ctrl+Alt+R | toggle the anti-ringing clamp |
+| Ctrl+Alt+T | show/hide the test pattern |
 | Ctrl+Alt+0 | test: shift 0.0 (output must be identical to the desktop) |
 | Ctrl+Alt+5 | test: shift 0.5 (green = 50/50 of this row and the row above) |
 | Ctrl+Alt+Shift+1 | test: shift 1.0 (green moves exactly one pixel down) |
@@ -211,7 +223,24 @@ Notes:
 
 - Primary monitor only.
 - SDR / `B8G8R8A8_UNORM` only; HDR refuses to start.
-- Interpolation happens in the display's encoded (gamma) space, like the fringing itself.
+## Filtering domain
+
+By default the filter runs directly on the sRGB-encoded values coming out of Desktop
+Duplication. That is not the domain in which subpixel light actually recombines, and it
+measurably darkens edges: for a 1px black line on white at +0.597, the row below the line
+should emit green 0.548 but gamma-space filtering emits 0.261, and total green light
+across the feature is short by 8.8 % on black-on-white and 28.1 % on white-on-black. That
+asymmetry — a true geometric shift would be polarity-symmetric — is why one polarity can
+look better while the other looks fatter and pinker.
+
+**Linear-light filtering** (Ctrl+Alt+G) decodes each tap with the exact sRGB piecewise
+transfer, filters, and re-encodes. Whole-pixel shifts (0 and ±1) skip it: they copy a row
+verbatim and a decode/encode round trip could only lose exactness.
+
+The negative Lanczos lobes can also clip at black and white, which is a second and
+independent source of polarity asymmetry; the **anti-ringing clamp** (Ctrl+Alt+R) bounds
+the result to the two rows bracketing the sample position. Both are off by default so the
+old behaviour is still the baseline for comparison.
 - Fullscreen exclusive apps take over the display and the overlay disappears (expected);
   hardware-overlay video planes may also bypass it.
 - `WM_DISPLAYCHANGE` rebuilds every DXGI/D3D resource; device removal exits with an error

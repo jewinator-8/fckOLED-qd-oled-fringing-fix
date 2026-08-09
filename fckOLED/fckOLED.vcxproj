@@ -154,6 +154,7 @@
     <ClCompile Include="DesktopDuplicator.cpp" />
     <ClCompile Include="GreenShiftRenderer.cpp" />
     <ClCompile Include="SettingsWindow.cpp" />
+    <ClCompile Include="TestPatternWindow.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App.h" />
@@ -161,6 +162,7 @@
     <ClInclude Include="DesktopDuplicator.h" />
     <ClInclude Include="GreenShiftRenderer.h" />
     <ClInclude Include="SettingsWindow.h" />
+    <ClInclude Include="TestPatternWindow.h" />
     <ClInclude Include="Shaders.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

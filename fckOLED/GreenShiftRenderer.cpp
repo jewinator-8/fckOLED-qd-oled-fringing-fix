@@ -172,6 +172,18 @@ void GreenShiftRenderer::SetMode(InterpMode mode) {
     m_constantsDirty = true;  // so the Lanczos coefficients get logged on the switch
 }
 
+void GreenShiftRenderer::SetLinearLight(bool on) {
+    if (on == m_linearLight) return;
+    m_linearLight = on;
+    m_constantsDirty = true;  // one uniform in the constant buffer, nothing rebuilt
+}
+
+void GreenShiftRenderer::SetAntiRinging(bool on) {
+    if (on == m_antiRinging) return;
+    m_antiRinging = on;
+    m_constantsDirty = true;
+}
+
 // Lanczos-4 fractional-delay coefficients. Runs on the CPU only when the shift
 // (or the mode) changes - never per frame, never in the shader.
 void GreenShiftRenderer::ComputeLanczosCoefficients(Params& params) const {
@@ -211,6 +223,17 @@ void GreenShiftRenderer::ComputeLanczosCoefficients(Params& params) const {
         w[0] = 0.0;  // unreachable while the shift is clamped to [-1, 1]
     }
 
+    // Slot 1 carries the other row bracketing the sample position, so the shader
+    // can build the anti-ringing range from slots 0 and 1 without searching.
+    const int bracket = (m_shift >= 0.0f) ? -1 : 1;
+    int bracketIndex = -1;
+    for (int i = 1; i < 8; ++i)
+        if (off[i] == bracket) { bracketIndex = i; break; }
+    if (bracketIndex > 1) {
+        std::swap(off[1], off[bracketIndex]);
+        std::swap(w[1], w[bracketIndex]);
+    }
+
     double normSum = 0.0;
     for (int i = 0; i < 8; ++i) {
         params.offsets[i] = off[i];
@@ -232,6 +255,12 @@ void GreenShiftRenderer::UpdateConstants() {
     params.shiftY = m_shift;
     params.width = m_width;
     params.height = m_height;
+
+    // Whole-pixel shifts copy a row verbatim; running it through a decode/encode
+    // round trip could only lose exactness, so linear light is skipped there.
+    if (m_linearLight && !IntegerShiftPath()) params.flags |= kFlagLinearLight;
+    if (m_antiRinging) params.flags |= kFlagAntiRinging;
+
     ComputeLanczosCoefficients(params);
     m_context->UpdateSubresource(m_cb.Get(), 0, nullptr, &params, 0, 0);
     m_constantsDirty = false;

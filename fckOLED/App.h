@@ -6,6 +6,7 @@
 #include "DesktopDuplicator.h"
 #include "GreenShiftRenderer.h"
 #include "SettingsWindow.h"
+#include "TestPatternWindow.h"
 
 class App {
 public:
@@ -16,11 +17,16 @@ public:
     void ApplyShift(float value);
     void SetEnabled(bool enabled);
     void SetInterpMode(InterpMode mode);
+    void SetLinearLight(bool on);
+    void SetAntiRinging(bool on);
+    void ToggleTestPattern();
     void RequestQuit();
 
     float Shift() const { return m_shift; }
     bool Enabled() const { return m_enabled; }
     InterpMode Mode() const { return m_mode; }
+    bool LinearLight() const { return m_linearLight; }
+    bool AntiRinging() const { return m_antiRinging; }
 
 private:
     static LRESULT CALLBACK WndProcThunk(HWND, UINT, WPARAM, LPARAM);
@@ -45,9 +51,12 @@ private:
     DesktopDuplicator  m_dupl;
     GreenShiftRenderer m_renderer;
     SettingsWindow     m_settings;
+    TestPatternWindow  m_testPattern;
 
     float      m_shift = 0.597f;
     InterpMode m_mode = InterpMode::Linear;
+    bool m_linearLight = false;
+    bool m_antiRinging = false;
     bool m_enabled = true;
 
     bool m_running = true;

@@ -23,6 +23,15 @@ public:
     void SetMode(InterpMode mode);
     InterpMode Mode() const { return m_mode; }
 
+    // Filter in linear light: decode sRGB per tap, filter, re-encode. The
+    // physically correct domain for recombining subpixel emission.
+    void SetLinearLight(bool on);
+    bool LinearLight() const { return m_linearLight; }
+
+    // Clamp the filtered green to the two rows bracketing the sample position.
+    void SetAntiRinging(bool on);
+    bool AntiRinging() const { return m_antiRinging; }
+
     // True while the exact one-Load reference path is in use (shift == 0).
     bool ZeroShiftPath() const;
     // True for exact +/-1 px: a whole-pixel move needs no interpolation.
@@ -52,11 +61,16 @@ private:
     HRESULT SrvForFrame(ID3D11Texture2D* frame, ID3D11ShaderResourceView** srv);
     // Matches the HLSL cbuffer exactly: 16 bytes of scalars, then float4 W0123,
     // W4567, int4 O0123, O4567. Only the Lanczos shader declares the tail.
+    enum ParamFlags : UINT {
+        kFlagLinearLight = 1,
+        kFlagAntiRinging = 2,
+    };
+
     struct Params {
         float  shiftY;
         UINT   width;
         UINT   height;
-        UINT   pad;
+        UINT   flags;
         float  weights[8];
         INT32  offsets[8];
     };
@@ -98,5 +112,7 @@ private:
     UINT  m_height = 0;
     float m_shift = 0.597f;
     InterpMode m_mode = InterpMode::Linear;
+    bool  m_linearLight = false;
+    bool  m_antiRinging = false;
     bool  m_constantsDirty = true;
 };
