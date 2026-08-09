@@ -5,9 +5,13 @@ channel vertically by a fractional pixel**.
 
 QD-OLED subpixels are arranged as a triangle, not a stripe. Windows subpixel text rendering
 (ClearType) assumes RGB stripe geometry, so glyph edges get a green/magenta fringe. Nudging
-the green channel down by roughly 0.6 px cancels most of it.
+the green channel down by a fraction of a pixel cancels most of it.
 
 Default correction: **Green Y = +0.597 px**. Red and blue are passed through bit-exact.
+The right value is panel- and taste-dependent, and it also depends on the filtering
+domain — with linear-light filtering enabled the number that looks best is typically
+noticeably larger. See [Filtering domain](#filtering-domain) before copying a value from
+anywhere else.
 
 Three reconstruction filters are available for the green channel: 2-tap **Linear**, 4-tap
 **Catmull-Rom** and 8-tap **Lanczos-4**, so higher-quality fractional-delay reconstruction
@@ -16,8 +20,8 @@ sharpening filter — there is no sharpening in fckOLED.
 
 ## What v0.1 does *not* do
 
-No Red X/Y, no Blue X/Y, no Green X, no sharpening, no tray icon, no HDR, no per-monitor
-profiles, no settings file. One correction, one monitor, one pass.
+No Red X/Y, no Blue X/Y, no Green X, no sharpening, no HDR, no per-monitor profiles, no
+settings file. One correction, one monitor, one pass.
 
 ## Requirements
 
@@ -40,15 +44,18 @@ msbuild fckOLED\fckOLED.vcxproj /p:Configuration=Release /p:Platform=x64
 Output: `fckOLED\x64\Release\fckOLED.exe`. No NuGet, no vcpkg, no third-party code.
 
 Linked libraries (via `#pragma comment(lib, ...)` in `main.cpp`):
-`d3d11.lib`, `dxgi.lib`, `d3dcompiler.lib`, `user32.lib`, `gdi32.lib`.
+`d3d11.lib`, `dxgi.lib`, `d3dcompiler.lib`, `user32.lib`, `gdi32.lib`, `comctl32.lib`,
+`shell32.lib`.
 
 ## Run
 
 Double-click the exe. A borderless click-through overlay covers the primary monitor and
-shows the corrected desktop, and a small settings window opens on top of it.
+shows the corrected desktop; input passes straight through it to whatever is underneath.
 A single instance is enforced by a named mutex.
 
-Exit with the **Quit** button or **Ctrl+Alt+F12**.
+There is no window on screen at startup — open the settings from the notification area
+icon or with **Ctrl+Alt+F10**. Exit with **Ctrl+Alt+F12**, the tray menu, or the
+**Quit** button.
 
 ## Notification area icon
 
@@ -243,10 +250,6 @@ Notes:
   acquired/s, rendered/s, presented/s, current shift, resolution, duplication format.
   There is no on-screen performance overlay.
 
-## Known limitations
-
-- Primary monitor only.
-- SDR / `B8G8R8A8_UNORM` only; HDR refuses to start.
 ## Filtering domain
 
 By default the filter runs directly on the sRGB-encoded values coming out of Desktop
@@ -281,12 +284,16 @@ The negative Lanczos lobes can also clip at black and white, which is a second a
 independent source of polarity asymmetry; the **anti-ringing clamp** (Ctrl+Alt+R) bounds
 the result to the two rows bracketing the sample position. Both are off by default so the
 old behaviour is still the baseline for comparison.
+
+## Known limitations
+
+- Primary monitor only.
+- SDR / `B8G8R8A8_UNORM` only; HDR refuses to start.
+- Settings are not saved: shift, filter and toggles reset to defaults on every launch.
 - Fullscreen exclusive apps take over the display and the overlay disappears (expected);
   hardware-overlay video planes may also bypass it.
-- `WM_DISPLAYCHANGE` and device removal rebuild every DXGI/D3D resource in place, with
-  the overlay hidden until capture is working again.
-- Changing the shift while the desktop is completely static repaints from the last
-  duplication surface (see the `ponytail:` note in `GreenShiftRenderer.h`).
+- Changing the shift on a completely static desktop is applied to the next captured frame
+  rather than repainted immediately, so on a frozen screen it can wait for the next update.
 - Correcting the whole desktop means the overlay is redrawn for any desktop change, so a
   full-screen video costs one extra fullscreen pass per video frame.
 
