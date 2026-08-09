@@ -22,6 +22,8 @@ public:
     void SetAntiRinging(bool on);
     void ToggleTestPattern();
     void ShowSettings();
+    void SetRunAtStartup(bool on);
+    bool RunAtStartup() const;
     void RequestQuit();
 
     float Shift() const { return m_shift; }

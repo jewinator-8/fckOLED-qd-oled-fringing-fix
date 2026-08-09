@@ -86,3 +86,6 @@ Win32/
 
 # tooling state
 .omc/
+
+# packaged release archives
+release/

@@ -94,6 +94,10 @@ Ordinary Win32 controls, no GPU work of its own:
   sample position.
 - **Test pattern** — opens a window of 1px rules, alternating rows and text in both
   polarities, for judging the correction by eye or with a macro lens.
+- **Start with Windows** — off by default. Writes the current executable path to
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; no elevation, no service, no
+  scheduled task, and nothing is left behind when it is unchecked. If the executable is
+  moved, the stored path is refreshed automatically on the next launch.
 
 The settings window starts **hidden** (Ctrl+Alt+F10 opens it). It is topmost and sits
 above the correction overlay, which forces DWM out of Independent Flip into full
@@ -290,6 +294,7 @@ old behaviour is still the baseline for comparison.
 - Primary monitor only.
 - SDR / `B8G8R8A8_UNORM` only; HDR refuses to start.
 - Settings are not saved: shift, filter and toggles reset to defaults on every launch.
+  "Start with Windows" is the one exception, since it lives in the registry.
 - Fullscreen exclusive apps take over the display and the overlay disappears (expected);
   hardware-overlay video planes may also bypass it.
 - Changing the shift on a completely static desktop is applied to the next captured frame
@@ -301,5 +306,4 @@ old behaviour is still the baseline for comparison.
 
 Green X, Red X/Y, Blue X/Y, per-monitor settings and monitor selection,
 saved settings, HDR (scRGB / HDR10) support, dirty and move rectangle
-rendering, automatic suspension for fullscreen apps, optional sharpening, start with
-Windows.
+rendering, automatic suspension for fullscreen apps, optional sharpening.

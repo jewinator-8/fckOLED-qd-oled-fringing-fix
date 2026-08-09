@@ -22,10 +22,11 @@ enum ControlId {
     kIdLinearLight,
     kIdAntiRinging,
     kIdTestPattern,
+    kIdStartup,
 };
 
 constexpr int kClientW = 340;
-constexpr int kClientH = 400;
+constexpr int kClientH = 424;
 
 int Scale(int v, int dpi) { return MulDiv(v, dpi, 96); }
 
@@ -123,14 +124,17 @@ void SettingsWindow::CreateControls(HWND hwnd, int dpi) {
     m_chkAntiRinging = make(L"BUTTON", L"Anti-ringing clamp",
                             BS_AUTOCHECKBOX | WS_TABSTOP, 14, 210, 312, 20, kIdAntiRinging);
 
-    make(L"BUTTON", L"Zero", BS_PUSHBUTTON | WS_TABSTOP, 14, 240, 80, 26, kIdZero);
-    make(L"BUTTON", L"Reset 0.597", BS_PUSHBUTTON | WS_TABSTOP, 102, 240, 110, 26, kIdReset);
-    make(L"BUTTON", L"Test pattern", BS_PUSHBUTTON | WS_TABSTOP, 220, 240, 106, 26, kIdTestPattern);
+    m_chkStartup = make(L"BUTTON", L"Start with Windows",
+                        BS_AUTOCHECKBOX | WS_TABSTOP, 14, 234, 312, 20, kIdStartup);
 
-    m_status = make(L"STATIC", L"Status: starting...", SS_LEFT, 14, 276, 312, 60, -1);
+    make(L"BUTTON", L"Zero", BS_PUSHBUTTON | WS_TABSTOP, 14, 264, 80, 26, kIdZero);
+    make(L"BUTTON", L"Reset 0.597", BS_PUSHBUTTON | WS_TABSTOP, 102, 264, 110, 26, kIdReset);
+    make(L"BUTTON", L"Test pattern", BS_PUSHBUTTON | WS_TABSTOP, 220, 264, 106, 26, kIdTestPattern);
 
-    make(L"BUTTON", L"Hide", BS_PUSHBUTTON | WS_TABSTOP, 160, 350, 80, 26, kIdHide);
-    make(L"BUTTON", L"Quit", BS_PUSHBUTTON | WS_TABSTOP, 246, 350, 80, 26, kIdQuit);
+    m_status = make(L"STATIC", L"Status: starting...", SS_LEFT, 14, 300, 312, 60, -1);
+
+    make(L"BUTTON", L"Hide", BS_PUSHBUTTON | WS_TABSTOP, 160, 374, 80, 26, kIdHide);
+    make(L"BUTTON", L"Quit", BS_PUSHBUTTON | WS_TABSTOP, 246, 374, 80, 26, kIdQuit);
 }
 
 void SettingsWindow::Destroy() {
@@ -201,6 +205,13 @@ void SettingsWindow::SyncAntiRinging(bool on) {
     m_syncing = false;
 }
 
+void SettingsWindow::SyncRunAtStartup(bool on) {
+    if (!m_hwnd) return;
+    m_syncing = true;
+    SendMessageW(m_chkStartup, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    m_syncing = false;
+}
+
 void SettingsWindow::SetStatus(const wchar_t* text) {
     if (m_status) SetWindowTextW(m_status, text);
 }
@@ -264,6 +275,10 @@ LRESULT SettingsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
         case kIdAntiRinging:
             if (code == BN_CLICKED)
                 m_app->SetAntiRinging(SendMessageW(m_chkAntiRinging, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            return 0;
+        case kIdStartup:
+            if (code == BN_CLICKED)
+                m_app->SetRunAtStartup(SendMessageW(m_chkStartup, BM_GETCHECK, 0, 0) == BST_CHECKED);
             return 0;
         case kIdTestPattern: m_app->ToggleTestPattern(); return 0;
         case kIdZero:   m_app->ApplyShift(0.0f); return 0;

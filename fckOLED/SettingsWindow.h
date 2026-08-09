@@ -22,6 +22,7 @@ public:
     void SyncMode(InterpMode mode);
     void SyncLinearLight(bool on);
     void SyncAntiRinging(bool on);
+    void SyncRunAtStartup(bool on);
     void SetStatus(const wchar_t* text);  // at most ~1 Hz
 
 private:
@@ -39,6 +40,7 @@ private:
     HWND  m_combo = nullptr;
     HWND  m_chkLinearLight = nullptr;
     HWND  m_chkAntiRinging = nullptr;
+    HWND  m_chkStartup = nullptr;
     HWND  m_status = nullptr;
     HFONT m_font = nullptr;
     bool  m_syncing = false;  // suppresses control notifications while pushing state

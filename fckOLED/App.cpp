@@ -233,6 +233,77 @@ void App::ShowSettings() {
     m_settings.Show(true);
 }
 
+// -----------------------------------------------------------------------------
+// start with Windows (per-user Run key, no elevation, no service, no task)
+// -----------------------------------------------------------------------------
+
+namespace {
+
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValue[] = L"fckOLED";
+
+// The Run key stores a command line, so the path is quoted: without quotes a
+// path containing spaces would be parsed as an executable plus arguments.
+std::wstring QuotedExePath() {
+    wchar_t path[1024]{};
+    const DWORD n = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+    if (n == 0 || n >= ARRAYSIZE(path)) return {};
+    return std::wstring(L"\"") + path + L"\"";
+}
+
+std::wstring ReadRunValue() {
+    HKEY key{};
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return {};
+
+    wchar_t buf[1024]{};
+    DWORD bytes = sizeof(buf);
+    DWORD type = 0;
+    const LSTATUS status = RegQueryValueExW(key, kRunValue, nullptr, &type,
+                                            reinterpret_cast<LPBYTE>(buf), &bytes);
+    RegCloseKey(key);
+    if (status != ERROR_SUCCESS || type != REG_SZ) return {};
+
+    buf[ARRAYSIZE(buf) - 1] = L'\0';  // the stored string need not be terminated
+    return buf;
+}
+
+}  // namespace
+
+bool App::RunAtStartup() const {
+    return !ReadRunValue().empty();
+}
+
+void App::SetRunAtStartup(bool on) {
+    HKEY key{};
+    LSTATUS status = RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr,
+                                     REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &key, nullptr);
+    if (status == ERROR_SUCCESS) {
+        if (on) {
+            const std::wstring cmd = QuotedExePath();
+            if (cmd.empty()) {
+                status = ERROR_BAD_PATHNAME;
+            } else {
+                status = RegSetValueExW(key, kRunValue, 0, REG_SZ,
+                                        reinterpret_cast<const BYTE*>(cmd.c_str()),
+                                        static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+            }
+        } else {
+            status = RegDeleteValueW(key, kRunValue);
+            if (status == ERROR_FILE_NOT_FOUND) status = ERROR_SUCCESS;  // already absent
+        }
+        RegCloseKey(key);
+    }
+
+    if (status != ERROR_SUCCESS)
+        LogLine(L"[fckOLED] could not %s start-with-Windows: %s\n",
+                on ? L"enable" : L"disable", HrText(HRESULT_FROM_WIN32(status)).c_str());
+    else
+        LogLine(L"[fckOLED] start with Windows = %s\n", on ? L"ON" : L"OFF");
+
+    m_settings.SyncRunAtStartup(RunAtStartup());  // reflect what the registry really says
+}
+
 void App::SetEnabled(bool enabled) {
     if (m_enabled == enabled) return;
     m_enabled = enabled;
@@ -546,6 +617,12 @@ int App::Run(HINSTANCE instance) {
     m_settings.SyncMode(m_mode);
     m_settings.SyncLinearLight(m_linearLight);
     m_settings.SyncAntiRinging(m_antiRinging);
+
+    // If the executable was moved since it was registered, the stored command is
+    // stale and would silently fail to start. Refresh it rather than leave it broken.
+    if (RunAtStartup() && ReadRunValue() != QuotedExePath())
+        SetRunAtStartup(true);
+    m_settings.SyncRunAtStartup(RunAtStartup());
     // The settings window starts HIDDEN on purpose. It is topmost and sits above
     // the correction overlay, which forces DWM to composite the whole 5120x1440
     // desktop instead of scanning the overlay out directly. Measured on this
