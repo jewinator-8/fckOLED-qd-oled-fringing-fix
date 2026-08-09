@@ -11,6 +11,9 @@ constexpr float   kDefaultShift = 0.597f;
 constexpr UINT kAcquireTimeoutMs = 50;
 constexpr UINT kAcquireTimeoutUiMs = 10;
 
+// How often to retry capture while it is unavailable (locked session, etc).
+constexpr ULONGLONG kRecoveryRetryMs = 500;
+
 enum HotkeyId {
     kHotkeyUp = 1,
     kHotkeyDown,
@@ -58,7 +61,7 @@ LRESULT App::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         return MA_NOACTIVATE;
 
     case WM_DISPLAYCHANGE:
-        m_needRecreate = true;
+        EnterRecovery(L"display change", true);
         return 0;
 
     case WM_HOTKEY:
@@ -153,20 +156,6 @@ void App::DestroyGraphics() {
     m_dx.DestroySwapChain();
 }
 
-HRESULT App::RecreateGraphics() {
-    m_needRecreate = false;
-    DestroyGraphics();
-    m_dx.Destroy();
-
-    FCK_RETURN_IF_FAILED(m_dx.CreateDeviceForPrimaryOutput());
-    const RECT& r = m_dx.MonitorRect();
-    SetWindowPos(m_hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                 SWP_NOACTIVATE);
-    FCK_RETURN_IF_FAILED(InitGraphics());
-    LogGeometry();
-    return S_OK;
-}
-
 // Everything needed to prove there is no scaling anywhere in the chain.
 void App::LogGeometry() {
     const RECT& mr = m_dx.MonitorRect();
@@ -203,6 +192,7 @@ void App::ApplyShift(float value) {
     m_renderer.SetShift(value);   // constant buffer only
     m_settings.SyncShift(value);
     m_forceRedraw = true;         // the desktop may be static; repaint anyway
+    m_tray.UpdateState(m_enabled, m_shift, !m_recovering);
     LogLine(L"[fckOLED] GreenShiftY = %.3f (%s)\n", m_shift, m_renderer.ActivePathName());
 }
 
@@ -239,6 +229,10 @@ void App::ToggleTestPattern() {
     LogLine(L"[fckOLED] test pattern = %s\n", m_testPattern.Visible() ? L"shown" : L"hidden");
 }
 
+void App::ShowSettings() {
+    m_settings.Show(true);
+}
+
 void App::SetEnabled(bool enabled) {
     if (m_enabled == enabled) return;
     m_enabled = enabled;
@@ -259,12 +253,84 @@ void App::SetEnabled(bool enabled) {
         m_firstFrameDone = false;
         m_forceRedraw = true;
     }
+    m_tray.UpdateState(m_enabled, m_shift, !m_recovering);
     LogLine(L"[fckOLED] correction %s\n", m_enabled ? L"ON" : L"OFF");
 }
 
 void App::RequestQuit() {
     m_running = false;
     PostQuitMessage(0);
+}
+
+// -----------------------------------------------------------------------------
+// losing and regaining capture
+// -----------------------------------------------------------------------------
+
+void App::HideOverlay() {
+    if (!m_windowShown) return;
+    ShowWindow(m_hwnd, SW_HIDE);
+    m_windowShown = false;
+}
+
+// Never fatal, never a message box. A modal box here would be invisible anyway:
+// it is not topmost, so it would render underneath the fullscreen overlay while
+// that overlay sat frozen on a stale frame over the whole desktop.
+void App::EnterRecovery(const wchar_t* why, bool rebuildDevice) {
+    HideOverlay();  // show the real desktop rather than a frozen snapshot of it
+    m_dupl.Destroy();
+    m_renderer.ResetFrameCache();
+    m_firstFrameDone = false;
+    m_forceRedraw = false;
+
+    m_rebuildDevice = m_rebuildDevice || rebuildDevice;
+    if (!m_recovering) {
+        m_recovering = true;
+        m_retries = 0;
+        m_tray.UpdateState(m_enabled, m_shift, false);
+        LogLine(L"[fckOLED] capture lost (%s) - overlay hidden, retrying\n", why);
+    }
+    m_nextRetryTick = GetTickCount64() + kRecoveryRetryMs;
+}
+
+void App::TryRecover() {
+    ++m_retries;
+
+    HRESULT hr = S_OK;
+    if (m_rebuildDevice) {
+        DestroyGraphics();
+        m_dx.Destroy();
+        hr = m_dx.CreateDeviceForPrimaryOutput();
+        if (SUCCEEDED(hr)) {
+            const RECT& r = m_dx.MonitorRect();
+            SetWindowPos(m_hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                         SWP_NOACTIVATE);
+            hr = InitGraphics();
+        }
+    } else {
+        hr = m_dupl.Init(m_dx.Device(), m_dx.Output());
+        // The device itself can be the casualty; promote to a full rebuild.
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+            hr == E_ACCESSDENIED || hr == DXGI_ERROR_UNSUPPORTED) {
+            if (m_retries > 8) m_rebuildDevice = true;
+        }
+    }
+
+    if (SUCCEEDED(hr)) {
+        m_recovering = false;
+        m_rebuildDevice = false;
+        m_firstFrameDone = false;   // next acquired frame is rendered, then shown
+        m_tray.UpdateState(m_enabled, m_shift, true);
+        LogLine(L"[fckOLED] capture restored after %u attempt(s)\n", m_retries);
+        LogGeometry();
+        return;
+    }
+
+    // Locked sessions and secure desktops legitimately refuse duplication, so
+    // this is expected to fail for as long as the session is away. Log sparsely.
+    if (m_retries == 1 || m_retries % 20 == 0)
+        LogLine(L"[fckOLED] capture still unavailable (attempt %u): %s\n",
+                m_retries, HrText(hr).c_str());
+    m_nextRetryTick = GetTickCount64() + kRecoveryRetryMs;
 }
 
 // -----------------------------------------------------------------------------
@@ -290,20 +356,18 @@ void App::Tick() {
         return;
     }
 
+    // Locking the session, fast user switching, a UAC secure desktop, a mode
+    // change or a driver reset all land here. All of them are recoverable.
     if (hr == DXGI_ERROR_ACCESS_LOST) {
-        m_dupl.Destroy();
-        m_renderer.ResetFrameCache();  // old duplication surfaces are gone
-        const HRESULT reinit = m_dupl.Init(m_dx.Device(), m_dx.Output());
-        if (FAILED(reinit)) m_needRecreate = true;
+        EnterRecovery(L"access lost", false);
         return;
     }
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-        FatalBox(L"The graphics device was removed or reset.", hr);
-        RequestQuit();
+        EnterRecovery(L"device removed or reset", true);
         return;
     }
     if (FAILED(hr)) {
-        m_needRecreate = true;
+        EnterRecovery(HrText(hr).c_str(), false);
         return;
     }
 
@@ -341,8 +405,7 @@ void App::Tick() {
 void App::PresentFrame() {
     const HRESULT hr = m_dx.SwapChain()->Present(1, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-        FatalBox(L"The graphics device was removed while presenting.", hr);
-        RequestQuit();
+        EnterRecovery(L"device removed while presenting", true);
         return;
     }
     if (!m_firstFrameDone)
@@ -471,6 +534,13 @@ int App::Run(HINSTANCE instance) {
         return 1;
     }
 
+    hr = m_tray.Create(instance, this);
+    if (FAILED(hr)) {
+        FatalBox(L"Could not create the notification area icon.", hr);
+        return 1;
+    }
+    m_tray.UpdateState(m_enabled, m_shift, true);
+
     m_settings.SyncEnabled(m_enabled);
     m_settings.SyncShift(m_shift);
     m_settings.SyncMode(m_mode);
@@ -527,11 +597,16 @@ int App::Run(HINSTANCE instance) {
         }
         if (!m_running) break;
 
-        if (m_needRecreate) {
-            if (FAILED(RecreateGraphics())) {
-                FatalBox(L"Failed to rebuild D3D/DXGI resources after a display change.", E_FAIL);
-                break;
+        if (m_recovering) {
+            // Overlay is hidden and the desktop is fully usable while we wait.
+            const ULONGLONG now = GetTickCount64();
+            if (now >= m_nextRetryTick) {
+                TryRecover();
+            } else {
+                MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(m_nextRetryTick - now),
+                                            QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             }
+            continue;
         }
 
         if (m_freezeAfterFirstFrame && m_firstFrameDone) {
@@ -550,6 +625,7 @@ int App::Run(HINSTANCE instance) {
     }
 
     for (int id = kHotkeyUp; id <= kHotkeyLast; ++id) UnregisterHotKey(m_hwnd, id);
+    m_tray.Destroy();
     m_testPattern.Destroy();
     m_settings.Destroy();
     DestroyGraphics();

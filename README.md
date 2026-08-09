@@ -50,6 +50,28 @@ A single instance is enforced by a named mutex.
 
 Exit with the **Quit** button or **Ctrl+Alt+F12**.
 
+## Notification area icon
+
+fckOLED puts an icon in the notification area. Left-click opens the settings window;
+right-click gives Enabled, Settings, Test pattern, Linear-light filtering, Anti-ringing
+clamp and Quit. The tooltip shows the current shift, or "waiting for capture" while
+capture is unavailable. The icon is drawn at runtime, so the project still ships no
+`.ico` or `.rc`, and it is re-added automatically if Explorer restarts.
+
+## Losing and regaining capture
+
+Locking the session, switching user, a UAC secure desktop, a resolution change or a
+driver reset all revoke Desktop Duplication. None of these are treated as fatal:
+
+- the overlay is **hidden immediately**, so the real desktop is visible and usable
+  rather than sitting frozen behind a stale corrected frame;
+- capture is retried twice a second until it comes back, then the overlay returns after
+  the first freshly rendered frame.
+
+There is deliberately no error dialog on this path. A message box here is not topmost,
+so it would render *underneath* the fullscreen overlay — invisible, while the frozen
+overlay covered the screen.
+
 ## Settings window
 
 Ordinary Win32 controls, no GPU work of its own:
@@ -164,6 +186,8 @@ Present
 | `main.cpp` | `wWinMain`, single-instance guard, library pragmas |
 | `App.h/.cpp` | both windows, hotkeys, message pump, capture-driven loop, recovery, stats, canonical state |
 | `SettingsWindow.h/.cpp` | the Win32 settings window and its controls |
+| `TrayIcon.h/.cpp` | notification area icon, its menu and its host window |
+| `TestPatternWindow.h/.cpp` | GDI test pattern, deliberately not capture-excluded |
 | `DxContext.h/.cpp` | primary monitor → owning adapter/output, D3D11 device, swapchain, RTV |
 | `DesktopDuplicator.h/.cpp` | `DuplicateOutput1`, `AcquireNextFrame`, `ReleaseFrame` |
 | `GreenShiftRenderer.h/.cpp` | shaders, constant buffer, SRV cache, `Draw(3, 0)` |
@@ -259,8 +283,8 @@ the result to the two rows bracketing the sample position. Both are off by defau
 old behaviour is still the baseline for comparison.
 - Fullscreen exclusive apps take over the display and the overlay disappears (expected);
   hardware-overlay video planes may also bypass it.
-- `WM_DISPLAYCHANGE` rebuilds every DXGI/D3D resource; device removal exits with an error
-  instead of rebuilding.
+- `WM_DISPLAYCHANGE` and device removal rebuild every DXGI/D3D resource in place, with
+  the overlay hidden until capture is working again.
 - Changing the shift while the desktop is completely static repaints from the last
   duplication surface (see the `ponytail:` note in `GreenShiftRenderer.h`).
 - Correcting the whole desktop means the overlay is redrawn for any desktop change, so a
@@ -268,7 +292,7 @@ old behaviour is still the baseline for comparison.
 
 ## Planned
 
-Green X, Red X/Y, Blue X/Y, per-monitor settings and monitor selection, a built-in test
-pattern, tray icon, saved settings, HDR (scRGB / HDR10) support, dirty and move rectangle
+Green X, Red X/Y, Blue X/Y, per-monitor settings and monitor selection,
+saved settings, HDR (scRGB / HDR10) support, dirty and move rectangle
 rendering, automatic suspension for fullscreen apps, optional sharpening, start with
 Windows.

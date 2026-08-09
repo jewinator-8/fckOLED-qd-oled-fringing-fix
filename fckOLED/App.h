@@ -7,6 +7,7 @@
 #include "GreenShiftRenderer.h"
 #include "SettingsWindow.h"
 #include "TestPatternWindow.h"
+#include "TrayIcon.h"
 
 class App {
 public:
@@ -20,6 +21,7 @@ public:
     void SetLinearLight(bool on);
     void SetAntiRinging(bool on);
     void ToggleTestPattern();
+    void ShowSettings();
     void RequestQuit();
 
     float Shift() const { return m_shift; }
@@ -35,11 +37,17 @@ private:
     HRESULT CreateOverlayWindow(HINSTANCE instance);
     HRESULT InitGraphics();
     void DestroyGraphics();
-    HRESULT RecreateGraphics();
     void LogGeometry();
 
     void Tick();
     void PresentFrame();
+    // Capture can be lost for entirely normal reasons - locking the session, fast
+    // user switching, a driver reset, a resolution change. None of those are fatal:
+    // the overlay is hidden so the real desktop is visible and usable, and capture
+    // is retried until it comes back.
+    void EnterRecovery(const wchar_t* why, bool rebuildDevice);
+    void TryRecover();
+    void HideOverlay();
     void AdjustShift(float delta);
     void ReportStats();
     void UpdateStatusText();
@@ -52,6 +60,7 @@ private:
     GreenShiftRenderer m_renderer;
     SettingsWindow     m_settings;
     TestPatternWindow  m_testPattern;
+    TrayIcon           m_tray;
 
     float      m_shift = 0.597f;
     InterpMode m_mode = InterpMode::Linear;
@@ -62,7 +71,12 @@ private:
     bool m_running = true;
     bool m_windowShown = false;
     bool m_firstFrameDone = false;
-    bool m_needRecreate = false;
+
+    // Recovery state: capture is down, the overlay is hidden, retry periodically.
+    bool      m_recovering = false;
+    bool      m_rebuildDevice = false;  // the whole device went, not just duplication
+    ULONGLONG m_nextRetryTick = 0;
+    unsigned  m_retries = 0;
     bool m_forceRedraw = false;  // repaint once even without a new captured frame
 
     bool m_freezeAfterFirstFrame = false;  // FCKOLED_FREEZE, diagnostic only

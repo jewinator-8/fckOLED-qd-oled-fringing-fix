@@ -7,6 +7,7 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "comctl32.lib")  // trackbar for the settings window
+#pragma comment(lib, "shell32.lib")   // Shell_NotifyIcon for the tray icon
 
 int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int) {
     // Only one instance may own the overlay for the primary monitor.
