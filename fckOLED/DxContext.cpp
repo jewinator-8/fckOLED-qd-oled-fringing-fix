@@ -43,6 +43,10 @@ std::wstring HrText(HRESULT hr) {
     return text;
 }
 
+bool EnvFlag(const wchar_t* name) {
+    return GetEnvironmentVariableW(name, nullptr, 0) != 0;
+}
+
 void FatalBox(const wchar_t* what, HRESULT hr) {
     std::wstring msg = what;
     if (hr != S_OK) {
@@ -105,6 +109,26 @@ HRESULT DxContext::CreateDeviceForPrimaryOutput() {
     }
 #endif
     return hr;
+}
+
+void DxContext::LogHardwareCompositionSupport() const {
+    ComPtr<IDXGIOutput6> output6;
+    if (FAILED(m_output.As(&output6))) {
+        LogLine(L"[fckOLED] CheckHardwareCompositionSupport: IDXGIOutput6 unavailable\n");
+        return;
+    }
+    UINT flags = 0;
+    const HRESULT hr = output6->CheckHardwareCompositionSupport(&flags);
+    if (FAILED(hr)) {
+        LogLine(L"[fckOLED] CheckHardwareCompositionSupport failed: %s\n", HrText(hr).c_str());
+        return;
+    }
+    LogLine(L"[fckOLED] CheckHardwareCompositionSupport = 0x%X (fullscreen=%s windowed=%s "
+            L"cursor-stretched=%s)\n",
+            flags,
+            (flags & DXGI_HARDWARE_COMPOSITION_SUPPORT_FLAG_FULLSCREEN) ? L"yes" : L"no",
+            (flags & DXGI_HARDWARE_COMPOSITION_SUPPORT_FLAG_WINDOWED) ? L"yes" : L"no",
+            (flags & DXGI_HARDWARE_COMPOSITION_SUPPORT_FLAG_CURSOR_STRETCHED) ? L"yes" : L"no");
 }
 
 HRESULT DxContext::CreateSwapChain(HWND hwnd) {

@@ -56,12 +56,18 @@ private:
     bool m_needRecreate = false;
     bool m_forceRedraw = false;  // repaint once even without a new captured frame
 
+    bool m_freezeAfterFirstFrame = false;  // FCKOLED_FREEZE, diagnostic only
+
     // stats, aggregated and emitted about once per second
     ULONGLONG m_statsTick = 0;
     unsigned  m_acquired = 0;
     unsigned  m_rendered = 0;
     unsigned  m_presented = 0;
     unsigned  m_timedOut = 0;   // acquire timeouts: ticks that did no GPU work at all
+    unsigned  m_emptyFrames = 0;  // acquired frames whose desktop image did not change
+    unsigned  m_dirtyRects = 0;
+    unsigned  m_moveRects = 0;
+    UINT64    m_dirtyPixels = 0;
     unsigned  m_lastAcquiredFps = 0;
     unsigned  m_lastRenderedFps = 0;
     unsigned  m_lastPresentedFps = 0;

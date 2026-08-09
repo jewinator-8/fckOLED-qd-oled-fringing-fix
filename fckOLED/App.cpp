@@ -98,9 +98,15 @@ HRESULT App::CreateOverlayWindow(HINSTANCE instance) {
 
     const RECT& r = m_dx.MonitorRect();
 
-    // WS_EX_LAYERED + WS_EX_TRANSPARENT is what actually makes the overlay
-    // click-through for windows of OTHER processes; WM_NCHITTEST alone does not.
-    // The window stays fully opaque: LWA_ALPHA with alpha 255.
+    // WS_EX_LAYERED | WS_EX_TRANSPARENT with LWA_ALPHA 255: fully opaque, and the
+    // only thing that makes a window click-through for OTHER processes.
+    //
+    // A plain opaque WS_DISABLED window was measured as an alternative, on the
+    // theory that a layered window might be denied the efficient presentation
+    // path. Both claims turned out to be false: the disabled window swallowed
+    // input at all five probe points (WindowFromPoint returned the overlay), and
+    // the layered window already presents as Hardware: Independent Flip, exactly
+    // like the non-layered one. Layered stays.
     m_hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
         kWindowClass, L"fckOLED", WS_POPUP,
@@ -116,6 +122,8 @@ HRESULT App::CreateOverlayWindow(HINSTANCE instance) {
     if (!SetWindowDisplayAffinity(m_hwnd, WDA_EXCLUDEFROMCAPTURE))
         return HRESULT_FROM_WIN32(GetLastError());
 
+    LogLine(L"[fckOLED] overlay exStyle=0x%08X\n",
+            static_cast<unsigned>(GetWindowLongW(m_hwnd, GWL_EXSTYLE)));
     return S_OK;
 }
 
@@ -276,7 +284,24 @@ void App::Tick() {
     ++m_acquired;
 
     // Pointer-only updates carry no new desktop image: skip rendering entirely.
-    if (info.LastPresentTime.QuadPart == 0 && m_firstFrameDone && !m_forceRedraw) return;
+    if (info.LastPresentTime.QuadPart == 0 && m_firstFrameDone && !m_forceRedraw) {
+        ++m_emptyFrames;
+        return;
+    }
+
+    // Change metadata: diagnostics today, and it also catches "presented but
+    // nothing actually changed" frames, which are skipped like pointer-only ones.
+    FrameChangeStats change;
+    const HRESULT hrMeta = m_dupl.ReadChangeStats(info, change);
+    if (SUCCEEDED(hrMeta)) {
+        m_dirtyRects += change.dirtyRects;
+        m_moveRects += change.moveRects;
+        m_dirtyPixels += change.dirtyPixels;
+        if (hrMeta == S_FALSE && m_firstFrameDone && !m_forceRedraw) {
+            ++m_emptyFrames;
+            return;
+        }
+    }
 
     if (HANDLE waitable = m_dx.FrameLatencyWaitable())
         WaitForSingleObjectEx(waitable, 1000, TRUE);
@@ -332,8 +357,19 @@ void App::ReportStats() {
             static_cast<unsigned>(m_dupl.Desc().ModeDesc.Format),
             m_renderer.UsingCopyFallback() ? L"  [copy-fallback]" : L"");
 
+    const double screenPixels = static_cast<double>(m_dx.Width()) * m_dx.Height();
+    LogLine(L"[fckOLED] change: %u dirty rects/s  %u move rects/s  %.2f Mpixel/s  "
+            L"%.1f%% of the screen per second  %u empty frames/s\n",
+            static_cast<unsigned>(m_dirtyRects / seconds + 0.5),
+            static_cast<unsigned>(m_moveRects / seconds + 0.5),
+            static_cast<double>(m_dirtyPixels) / seconds / 1e6,
+            screenPixels > 0 ? static_cast<double>(m_dirtyPixels) / seconds / screenPixels * 100.0 : 0.0,
+            static_cast<unsigned>(m_emptyFrames / seconds + 0.5));
+
     m_statsTick = now;
-    m_acquired = m_rendered = m_presented = m_timedOut = 0;
+    m_acquired = m_rendered = m_presented = m_timedOut = m_emptyFrames = 0;
+    m_dirtyRects = m_moveRects = 0;
+    m_dirtyPixels = 0;
     UpdateStatusText();
 }
 
@@ -358,6 +394,10 @@ void App::UpdateStatusText() {
 int App::Run(HINSTANCE instance) {
     m_instance = instance;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    // Diagnostic switch: present one corrected frame, then submit no GPU work at
+    // all while the overlay stays on screen. Used to measure pure composition cost.
+    m_freezeAfterFirstFrame = EnvFlag(L"FCKOLED_FREEZE");
 
     HRESULT hr = m_dx.CreateDeviceForPrimaryOutput();
     if (FAILED(hr)) {
@@ -386,6 +426,7 @@ int App::Run(HINSTANCE instance) {
         return 1;
     }
     LogGeometry();
+    m_dx.LogHardwareCompositionSupport();
 
     // Settings window is created after the overlay so it sits above it in the
     // topmost band, and it is excluded from capture as well.
@@ -397,7 +438,13 @@ int App::Run(HINSTANCE instance) {
     m_settings.SyncEnabled(m_enabled);
     m_settings.SyncShift(m_shift);
     m_settings.SyncMode(m_mode);
-    m_settings.Show(true);  // discoverable at startup; Ctrl+Alt+F10 or X hides it
+    // The settings window starts HIDDEN on purpose. It is topmost and sits above
+    // the correction overlay, which forces DWM to composite the whole 5120x1440
+    // desktop instead of scanning the overlay out directly. Measured on this
+    // machine: settings hidden = Hardware: Independent Flip, ~13% total GPU;
+    // settings visible = Composed: Flip, ~47% total GPU. It is only worth that
+    // while actually tuning, so it is opened on demand with Ctrl+Alt+F10.
+    LogLine(L"[fckOLED] settings window hidden at startup - press Ctrl+Alt+F10 to open it\n");
 
     // Hotkeys can be owned by another process; report that instead of failing silently.
     constexpr UINT kCtrlAlt = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
@@ -446,7 +493,12 @@ int App::Run(HINSTANCE instance) {
             }
         }
 
-        if (m_enabled) {
+        if (m_freezeAfterFirstFrame && m_firstFrameDone) {
+            // Diagnostic: one corrected frame was presented, now submit nothing at
+            // all - no AcquireNextFrame, no Draw, no Present - while the overlay
+            // stays on screen. Whatever GPU is still being burned is composition.
+            MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        } else if (m_enabled) {
             Tick();                 // blocks inside AcquireNextFrame until the timeout
             ReportStats();
         } else {

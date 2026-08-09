@@ -23,6 +23,9 @@ void FatalBox(const wchar_t* what, HRESULT hr);
 // variable FCKOLED_LOG is set (used to verify sizes/HRESULTs without a debugger).
 void LogLine(const wchar_t* fmt, ...);
 
+// Development-only switches, read once at startup. Never used in normal operation.
+bool EnvFlag(const wchar_t* name);
+
 #define FCK_RETURN_IF_FAILED(expr)                 \
     do {                                           \
         const HRESULT fck_hr_ = (expr);            \
@@ -44,6 +47,9 @@ public:
     void Destroy();
 
     bool AdvancedColorActive() const { return m_advancedColor; }
+
+    // Diagnostic: IDXGIOutput6::CheckHardwareCompositionSupport for this output.
+    void LogHardwareCompositionSupport() const;
 
     ID3D11Device* Device() const { return m_device.Get(); }
     ID3D11DeviceContext* Context() const { return m_context.Get(); }
